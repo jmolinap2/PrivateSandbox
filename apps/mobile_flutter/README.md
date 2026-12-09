@@ -21,10 +21,14 @@ El APK de depuración se genera en:
 build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-No se debe publicar el build `release` hasta configurar un keystore de
-producción. La clave maestra de la bóveda vive en el almacenamiento seguro del
-sistema y nunca debe incluirse en logs, backups automáticos de Android ni
-archivos de configuración.
+La configuración actual firma `release` con la clave de depuración. El flujo de
+GitHub Actions restaura esa clave desde un secreto para mantener la compatibilidad
+con instalaciones existentes. Para una distribución de producción debe
+configurarse y administrarse una clave de firma de producción apropiada.
+
+La clave maestra de la bóveda vive en el almacenamiento seguro del sistema y
+nunca debe incluirse en logs, backups automáticos de Android ni archivos de
+configuración.
 
 ## Sincronización
 
@@ -37,5 +41,6 @@ El companion Windows está en `../desktop_companion_flutter`.
 ## Estado y pendientes
 
 La matriz de funcionalidades, resultados de análisis/pruebas/builds y
-pendientes de publicación se mantiene en
-[`../../ESTADO_FASES_3_4.md`](../../ESTADO_FASES_3_4.md).
+pendientes registrados se encuentra en
+[`../../ESTADO_FASES_3_4.md`](../../ESTADO_FASES_3_4.md). Es un informe con
+fecha de corte del 27 de julio de 2026 y puede no reflejar cambios posteriores.
