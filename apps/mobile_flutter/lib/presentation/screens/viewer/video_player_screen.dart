@@ -639,26 +639,7 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
               ),
             ),
           ),
-          const Expanded(
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: _Pill(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.lock, size: 14, color: Colors.white),
-                      SizedBox(width: 6),
-                      Text(
-                        'Contenido protegido',
-                        style: TextStyle(color: Colors.white, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const Spacer(),
           IconButton(
             tooltip: widget.isFullscreen
                 ? 'Salir de pantalla completa'

@@ -76,12 +76,9 @@ void main() {
     expect(engine.seekTargets.last, Duration.zero);
   });
 
-  testWidgets('overlay shows the protected-content chrome and gesture hints', (
-    tester,
-  ) async {
+  testWidgets('overlay shows the top bar and gesture hints', (tester) async {
     await pumpPlayer(tester, size: const Size(390, 844));
 
-    expect(find.text('Contenido protegido'), findsOneWidget);
     expect(find.text('1x'), findsOneWidget);
     expect(find.byTooltip('Pantalla completa'), findsOneWidget);
     expect(find.text('Brillo'), findsOneWidget);
