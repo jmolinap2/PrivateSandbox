@@ -179,7 +179,7 @@ class HomeScreen extends ConsumerWidget {
                   itemCount: recent.length,
                   itemBuilder: (context, index) {
                     final file = recent[index];
-                    return _RecentTile(file: file);
+                    return AnimatedTileEntrance(index: index, child: _RecentTile(file: file));
                   },
                 ),
             ],
@@ -246,15 +246,10 @@ class _RecentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => GoRouter.of(context).push(AppRoutes.viewerFor(file.id)),
-        child: VaultThumbnail(file: file, iconSize: 28),
-      ),
+    return PressableThumbnailCard(
+      borderRadius: 12,
+      onTap: () => GoRouter.of(context).push(AppRoutes.viewerFor(file.id)),
+      child: VaultThumbnail(file: file, iconSize: 28, showBadges: true, borderRadius: 0),
     );
   }
 }

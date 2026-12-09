@@ -78,14 +78,9 @@ class VaultFileListTile extends ConsumerWidget {
       onTap: onTap,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading: SizedBox(
-        width: 48,
-        height: 48,
-        child: Material(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: VaultThumbnail(file: file, iconSize: 24),
-        ),
+        width: 76,
+        height: 52,
+        child: VaultThumbnail(file: file, iconSize: 24, showBadges: true, borderRadius: 10),
       ),
       title: Text(file.originalName, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text('${file.extension.toUpperCase()} · $_sizeLabel'),

@@ -834,19 +834,13 @@ class _ControlsState extends State<_Controls> {
                         overlayShape: const RoundSliderOverlayShape(
                           overlayRadius: 18,
                         ),
-                        showValueIndicator:
-                            ShowValueIndicator.onlyForContinuous,
-                        valueIndicatorColor: _accent,
-                        valueIndicatorTextStyle: const TextStyle(
-                          color: Colors.black,
-                          fontWeight: FontWeight.w600,
-                        ),
                       ),
+                      // The left-hand time label tracks the drag position,
+                      // so it doubles as the scrub preview.
                       child: Slider(
                         min: 0,
                         max: max,
                         value: current,
-                        label: format(Duration(milliseconds: current.round())),
                         onChangeStart: (_) => widget.onScrubStart(),
                         onChanged: durationMs > 0
                             ? (v) => setState(() => _dragValue = v)

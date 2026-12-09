@@ -76,6 +76,36 @@ void main() {
     expect(engine.seekTargets.last, Duration.zero);
   });
 
+  testWidgets('overlay shows the protected-content chrome and gesture hints', (
+    tester,
+  ) async {
+    await pumpPlayer(tester, size: const Size(390, 844));
+
+    expect(find.text('Contenido protegido'), findsOneWidget);
+    expect(find.text('1x'), findsOneWidget);
+    expect(find.byTooltip('Pantalla completa'), findsOneWidget);
+    expect(find.text('Brillo'), findsOneWidget);
+    expect(find.text('Volumen'), findsOneWidget);
+    expect(find.text('Buscar'), findsOneWidget);
+  });
+
+  testWidgets('portrait controls stay above the system navigation bar', (
+    tester,
+  ) async {
+    const navBarHeight = 48.0;
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: navBarHeight);
+    tester.view.viewPadding = const FakeViewPadding(bottom: navBarHeight);
+    addTearDown(tester.view.reset);
+    const size = Size(390, 844);
+    await pumpPlayer(tester, size: size);
+
+    final playBottom = tester.getRect(find.byTooltip('Pausar')).bottom;
+    final sliderBottom = tester.getRect(find.byType(Slider)).bottom;
+    expect(playBottom, lessThanOrEqualTo(size.height - navBarHeight));
+    expect(sliderBottom, lessThanOrEqualTo(size.height - navBarHeight));
+  });
+
   testWidgets(
     'landscape player keeps controls usable and exposes queue navigation',
     (tester) async {

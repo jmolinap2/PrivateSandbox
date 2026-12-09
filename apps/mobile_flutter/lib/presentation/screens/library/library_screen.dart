@@ -9,6 +9,7 @@ import '../../navigation/app_routes.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/vault_file_list_tile.dart';
 import '../../widgets/vault_file_tile.dart';
+import '../../widgets/vault_thumbnail.dart';
 import '../folders/folders_screen.dart';
 import '../import/import_flow.dart';
 
@@ -155,6 +156,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             final file = files[index];
                             return VaultFileTile(
                               file: file,
+                              index: index,
                               onTap: () => context.push(AppRoutes.viewerFor(file.id), extra: queueIds),
                             );
                           },
@@ -164,9 +166,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         itemCount: files.length,
                         itemBuilder: (context, index) {
                           final file = files[index];
-                          return VaultFileListTile(
-                            file: file,
-                            onTap: () => context.push(AppRoutes.viewerFor(file.id), extra: queueIds),
+                          return AnimatedTileEntrance(
+                            index: index,
+                            child: VaultFileListTile(
+                              file: file,
+                              onTap: () => context.push(AppRoutes.viewerFor(file.id), extra: queueIds),
+                            ),
                           );
                         },
                       );
