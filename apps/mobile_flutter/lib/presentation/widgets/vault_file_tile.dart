@@ -32,7 +32,7 @@ class VaultFileTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            VaultThumbnail(file: file, showBadges: true, borderRadius: 0),
+            VaultThumbnail(file: file, showBadges: true, borderRadius: 0, animatePreview: true),
             Positioned(
               left: 0,
               right: 0,

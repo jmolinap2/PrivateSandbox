@@ -211,6 +211,7 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
           }
           if (!mounted) return;
           setState(() => _ready = true);
+          _backfillVideoPreview();
           if (_visibility.canStartAutomatically) {
             await _engine.play();
             _scheduleHideControls();
@@ -219,6 +220,28 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
         .catchError((Object error) {
           if (mounted) setState(() => _initializationFailed = true);
         });
+  }
+
+  /// Videos imported before animated previews existed have no sampled
+  /// frames. The decrypted temp copy is already on disk while playing, so
+  /// generate them now — once — and refresh any tile showing this video.
+  Future<void> _backfillVideoPreview() async {
+    final file = widget.vaultFile;
+    final generated = await ref
+        .read(thumbnailUseCaseProvider)
+        .ensureVideoPreview(
+          fileId: file.id,
+          fileSaltBase64: file.fileSaltBase64,
+          plaintextPath: widget.decryptedFile.path,
+        );
+    if (generated && mounted) {
+      ref.invalidate(
+        videoPreviewFramesProvider((
+          fileId: file.id,
+          fileSaltBase64: file.fileSaltBase64,
+        )),
+      );
+    }
   }
 
   @override
@@ -843,7 +866,7 @@ class _ControlsState extends State<_Controls> {
                   if (showQueueControls)
                     IconButton(
                       tooltip: 'Anterior',
-                      iconSize: 30,
+                      iconSize: 34,
                       color: Colors.white,
                       disabledColor: Colors.white24,
                       onPressed: widget.hasPrevious ? widget.onPrevious : null,
@@ -852,7 +875,7 @@ class _ControlsState extends State<_Controls> {
                   const SizedBox(width: 8),
                   IconButton(
                     tooltip: 'Retroceder 10 segundos',
-                    iconSize: 32,
+                    iconSize: 40,
                     color: Colors.white,
                     onPressed: widget.onSeekBack,
                     icon: const Icon(Icons.replay_10),
@@ -860,9 +883,9 @@ class _ControlsState extends State<_Controls> {
                   const SizedBox(width: 16),
                   IconButton(
                     tooltip: value.isPlaying ? 'Pausar' : 'Reproducir',
-                    iconSize: 36,
+                    iconSize: 42,
                     style: IconButton.styleFrom(
-                      fixedSize: const Size(64, 64),
+                      fixedSize: const Size(74, 74),
                       backgroundColor: Colors.white.withValues(alpha: 0.14),
                       shape: const CircleBorder(
                         side: BorderSide(color: Colors.white24),
@@ -885,7 +908,7 @@ class _ControlsState extends State<_Controls> {
                   const SizedBox(width: 16),
                   IconButton(
                     tooltip: 'Adelantar 10 segundos',
-                    iconSize: 32,
+                    iconSize: 40,
                     color: Colors.white,
                     onPressed: widget.onSeekForward,
                     icon: const Icon(Icons.forward_10),
@@ -894,7 +917,7 @@ class _ControlsState extends State<_Controls> {
                   if (showQueueControls)
                     IconButton(
                       tooltip: 'Siguiente',
-                      iconSize: 30,
+                      iconSize: 34,
                       color: Colors.white,
                       disabledColor: Colors.white24,
                       onPressed: widget.hasNext ? widget.onNext : null,

@@ -18,6 +18,17 @@ class VaultPaths {
     return dir;
   }
 
+  /// Encrypted animated-preview frames for videos. A regenerable cache: not
+  /// referenced by SQLite, not part of backups, safe to lose at any time.
+  static Future<Directory> videoPreviewsDir() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(base.path, 'vault_previews'));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
   /// Scratch space for files decrypted only long enough to be played or
   /// viewed. Cleared on every app start in addition to being cleaned up
   /// right after each viewer closes.

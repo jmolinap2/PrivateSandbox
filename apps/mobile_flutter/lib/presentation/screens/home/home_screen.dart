@@ -249,7 +249,7 @@ class _RecentTile extends StatelessWidget {
     return PressableThumbnailCard(
       borderRadius: 12,
       onTap: () => GoRouter.of(context).push(AppRoutes.viewerFor(file.id)),
-      child: VaultThumbnail(file: file, iconSize: 28, showBadges: true, borderRadius: 0),
+      child: VaultThumbnail(file: file, iconSize: 28, showBadges: true, borderRadius: 0, animatePreview: true),
     );
   }
 }

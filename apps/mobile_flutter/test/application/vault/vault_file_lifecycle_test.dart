@@ -26,6 +26,8 @@ void main() {
       repository,
       blobsDirectory: () async => blobs,
       playbackTempDirectory: () async => playback,
+      videoPreviewsDirectory: () async =>
+          Directory(p.join(root.path, 'previews')).create(),
     );
   });
 

@@ -20,14 +20,18 @@ class VaultFileLifecycle {
   final VaultRepository _vaultRepository;
   final DirectoryResolver _blobsDirectory;
   final DirectoryResolver _playbackTempDirectory;
+  final DirectoryResolver _videoPreviewsDirectory;
 
   VaultFileLifecycle(
     this._vaultRepository, {
     DirectoryResolver? blobsDirectory,
     DirectoryResolver? playbackTempDirectory,
+    DirectoryResolver? videoPreviewsDirectory,
   }) : _blobsDirectory = blobsDirectory ?? VaultPaths.vaultBlobsDir,
        _playbackTempDirectory =
-           playbackTempDirectory ?? VaultPaths.tempPlaybackDir;
+           playbackTempDirectory ?? VaultPaths.tempPlaybackDir,
+       _videoPreviewsDirectory =
+           videoPreviewsDirectory ?? VaultPaths.videoPreviewsDir;
 
   Future<ArtifactCleanupResult> deleteRecordThenArtifacts(
     VaultFile file,
@@ -112,6 +116,19 @@ class VaultFileLifecycle {
       }
     } catch (_) {
       failures.add('vault_playback/${file.id}');
+    }
+
+    // Animated-preview cache. Not counted in the result: it's optional,
+    // regenerable data, and a leftover is unreadable without the record's
+    // salt anyway.
+    try {
+      if (_looksLikeVaultId(file.id)) {
+        final previewsDir = await _videoPreviewsDirectory();
+        final preview = File(p.join(previewsDir.path, '${file.id}.preview.bin'));
+        if (await preview.exists()) await preview.delete();
+      }
+    } catch (_) {
+      // Best effort only.
     }
 
     return ArtifactCleanupResult(removed: removed, failedPaths: failures);

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../screens/activity/activity_screen.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/library/library_screen.dart';
+import '../screens/notes/notes_screen.dart';
 import '../screens/settings/settings_screen.dart';
 import 'selected_tab_provider.dart';
 
@@ -13,6 +14,7 @@ class AppShell extends ConsumerWidget {
   static const _screens = [
     HomeScreen(),
     LibraryScreen(),
+    NotesScreen(),
     ActivityScreen(),
     SettingsScreen(),
   ];
@@ -32,6 +34,11 @@ class AppShell extends ConsumerWidget {
             icon: Icon(Icons.folder_outlined),
             selectedIcon: Icon(Icons.folder),
             label: 'Biblioteca',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.menu_book_outlined),
+            selectedIcon: Icon(Icons.menu_book),
+            label: 'Libreta',
           ),
           NavigationDestination(
             icon: Icon(Icons.history_outlined),

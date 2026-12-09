@@ -114,6 +114,29 @@ class OriginalLocationChannel {
     }
   }
 
+  /// Extracts [count] small JPEG frames spread across a video, for the
+  /// animated previews in the grid and "Recientes". Empty if the video can't
+  /// be decoded — previews are optional.
+  Future<List<Uint8List>> generateVideoPreviewFrames(
+    String sourcePath, {
+    int count = 6,
+  }) async {
+    try {
+      final frames = await _mediaStoreChannel.invokeListMethod<Object?>(
+        'generateVideoPreviewFrames',
+        {'sourcePath': sourcePath, 'count': count},
+      );
+      return [
+        for (final frame in frames ?? const <Object?>[])
+          if (frame is Uint8List && frame.isNotEmpty) frame,
+      ];
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
   /// Checks whether the app already holds a persisted folder-tree grant
   /// covering [documentUri] — granted at some point, by this app or through
   /// Android's own document-tree UI, this session or an earlier one

@@ -125,6 +125,17 @@ class MainActivity : FlutterFragmentActivity() {
                             runOffMainThread(result) { generateVideoThumbnail(sourcePath) }
                         }
                     }
+                    "generateVideoPreviewFrames" -> {
+                        val sourcePath = call.argument<String>("sourcePath")
+                        val count = call.argument<Int>("count") ?: 6
+                        if (sourcePath.isNullOrEmpty()) {
+                            result.error("invalid_argument", "sourcePath is required", null)
+                        } else {
+                            runOffMainThread(result) {
+                                generateVideoPreviewFrames(sourcePath, count.coerceIn(2, 12))
+                            }
+                        }
+                    }
                     "findCoveringTree" -> {
                         val uriString = call.argument<String>("uri")
                         if (uriString.isNullOrEmpty()) {
@@ -614,6 +625,57 @@ class MainActivity : FlutterFragmentActivity() {
             } catch (_: Exception) {
                 // Ignore — already-released retriever throwing on cleanup isn't
                 // actionable.
+            }
+        }
+    }
+
+    /**
+     * Extracts [count] small JPEG frames spread evenly across a video (10%
+     * to 90% of its duration), for the animated previews in the vault's
+     * grid and "Recientes". Returns an empty list when the duration or the
+     * frames can't be read; the caller treats previews as optional.
+     */
+    private fun generateVideoPreviewFrames(sourcePath: String, count: Int): List<ByteArray> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(sourcePath)
+            val durationMs = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?: return emptyList()
+            if (durationMs <= 0) return emptyList()
+            val frames = mutableListOf<ByteArray>()
+            for (i in 0 until count) {
+                val fraction = 0.1 + 0.8 * i / (count - 1).coerceAtLeast(1)
+                val timeUs = (durationMs * fraction).toLong() * 1000L
+                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: continue
+                val maxDimension = 320
+                val largestSide = maxOf(frame.width, frame.height)
+                val scaled = if (largestSide > maxDimension) {
+                    val scale = maxDimension.toFloat() / largestSide
+                    Bitmap.createScaledBitmap(
+                        frame,
+                        (frame.width * scale).toInt().coerceAtLeast(1),
+                        (frame.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                } else {
+                    frame
+                }
+                val stream = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 65, stream)
+                frames.add(stream.toByteArray())
+            }
+            frames
+        } catch (e: Exception) {
+            Log.e(TAG, "generateVideoPreviewFrames failed for $sourcePath", e)
+            emptyList()
+        } finally {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) retriever.close() else retriever.release()
+            } catch (_: Exception) {
+                // Ignore — see generateVideoThumbnail.
             }
         }
     }

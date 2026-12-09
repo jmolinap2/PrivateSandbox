@@ -88,6 +88,21 @@ class AppDatabase extends _$AppDatabase {
           await customStatement('PRAGMA synchronous = FULL;');
           await customStatement('PRAGMA secure_delete = ON;');
           await customStatement('PRAGMA busy_timeout = 5000;');
+          // Private notebook. Kept outside drift's generated schema (plain
+          // SQL via VaultNoteRepositoryImpl) and created idempotently here,
+          // so it also appears in databases restored from older backups.
+          // Title/body live only inside the AES-GCM `payload`.
+          await customStatement(
+            'CREATE TABLE IF NOT EXISTS vault_notes ('
+            'id TEXT NOT NULL PRIMARY KEY, '
+            'salt TEXT NOT NULL, '
+            'payload TEXT NOT NULL, '
+            'created_at INTEGER NOT NULL, '
+            'updated_at INTEGER NOT NULL, '
+            'is_pinned INTEGER NOT NULL DEFAULT 0, '
+            'color INTEGER NOT NULL DEFAULT 0'
+            ')',
+          );
         },
       );
 

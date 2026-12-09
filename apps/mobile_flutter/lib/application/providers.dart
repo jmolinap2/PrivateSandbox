@@ -14,6 +14,8 @@ import '../domain/repositories/auth_repository.dart';
 import '../domain/repositories/vault_collection_repository.dart';
 import '../domain/repositories/vault_folder_repository.dart';
 import '../domain/repositories/vault_repository.dart';
+import '../domain/repositories/vault_note_repository.dart';
+import '../domain/entities/vault_note.dart';
 import '../domain/repositories/vault_smart_album_repository.dart';
 import '../domain/repositories/vault_tag_repository.dart';
 import '../infrastructure/auth/auth_repository_impl.dart';
@@ -22,6 +24,7 @@ import '../infrastructure/database/app_database.dart';
 import '../infrastructure/database/vault_collection_repository_impl.dart';
 import '../infrastructure/database/vault_folder_repository_impl.dart';
 import '../infrastructure/database/vault_repository_impl.dart';
+import '../infrastructure/database/vault_note_repository_impl.dart';
 import '../infrastructure/database/vault_smart_album_repository_impl.dart';
 import '../infrastructure/database/vault_tag_repository_impl.dart';
 import '../infrastructure/encryption/key_manager.dart';
@@ -65,6 +68,22 @@ final keyManagerProvider = Provider<KeyManager>((ref) {
 
 final vaultRepositoryProvider = Provider<VaultRepository>((ref) {
   return VaultRepositoryImpl(ref.watch(appDatabaseProvider));
+});
+
+final vaultNoteRepositoryProvider = Provider<VaultNoteRepository>((ref) {
+  return VaultNoteRepositoryImpl(
+    ref.watch(appDatabaseProvider),
+    ref.watch(keyManagerProvider),
+  );
+});
+
+/// Decrypted notebook contents. autoDispose on purpose: locking the vault
+/// tears down the shell (this provider's only listener), so the decrypted
+/// notes don't stay cached in memory while locked.
+final vaultNotesStreamProvider = StreamProvider.autoDispose<List<VaultNote>>((
+  ref,
+) {
+  return ref.watch(vaultNoteRepositoryProvider).watchNotes();
 });
 
 final vaultFolderRepositoryProvider = Provider<VaultFolderRepository>((ref) {
@@ -343,5 +362,19 @@ final thumbnailBytesProvider = FutureProvider.autoDispose
             fileSaltBase64: key.fileSaltBase64,
             thumbnailFileName: key.thumbnailFileName,
             thumbnailNoncePrefixBase64: key.thumbnailNoncePrefixBase64,
+          );
+    });
+
+typedef VideoPreviewKey = ({String fileId, String fileSaltBase64});
+
+/// Decrypted animated-preview frames for a video, or null when none exist
+/// yet (generated at import, or backfilled the first time it's played).
+final videoPreviewFramesProvider = FutureProvider.autoDispose
+    .family<List<Uint8List>?, VideoPreviewKey>((ref, key) {
+      return ref
+          .watch(thumbnailUseCaseProvider)
+          .loadVideoPreview(
+            fileId: key.fileId,
+            fileSaltBase64: key.fileSaltBase64,
           );
     });

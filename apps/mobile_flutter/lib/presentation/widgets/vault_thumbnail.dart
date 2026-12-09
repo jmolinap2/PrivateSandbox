@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -36,20 +37,34 @@ class VaultThumbnail extends ConsumerWidget {
   final bool showBadges;
   final double borderRadius;
 
+  /// For videos with sampled preview frames, cycle through them (crossfade
+  /// plus a slow zoom) instead of showing the single cover frame.
+  final bool animatePreview;
+
   const VaultThumbnail({
     super.key,
     required this.file,
     this.iconSize = 40,
     this.showBadges = false,
     this.borderRadius = 12,
+    this.animatePreview = false,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fallback = _CategoryPlaceholder(category: file.category, iconSize: iconSize);
 
+    List<Uint8List>? previewFrames;
+    if (animatePreview && file.category == FileCategory.video) {
+      previewFrames = ref
+          .watch(videoPreviewFramesProvider((fileId: file.id, fileSaltBase64: file.fileSaltBase64)))
+          .value;
+    }
+
     Widget content;
-    if (!file.hasThumbnail) {
+    if (previewFrames != null && previewFrames.length > 1) {
+      content = _PreviewCycler(frames: previewFrames, seed: file.id.hashCode);
+    } else if (!file.hasThumbnail) {
       content = fallback;
     } else {
       final key = (
@@ -117,6 +132,71 @@ class _FadeInImage extends StatelessWidget {
           child: child,
         );
       },
+    );
+  }
+}
+
+/// Crossfades through a video's preview frames with a slow zoom, so video
+/// tiles show what's in them instead of a single still.
+class _PreviewCycler extends StatefulWidget {
+  const _PreviewCycler({required this.frames, required this.seed});
+
+  final List<Uint8List> frames;
+
+  /// Offsets the starting frame and timing per file, so a grid of videos
+  /// doesn't change frame all in lockstep.
+  final int seed;
+
+  @override
+  State<_PreviewCycler> createState() => _PreviewCyclerState();
+}
+
+class _PreviewCyclerState extends State<_PreviewCycler> {
+  static const _frameDuration = Duration(milliseconds: 1400);
+
+  late int _index = widget.seed.abs() % widget.frames.length;
+  Timer? _startTimer;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTimer = Timer(Duration(milliseconds: widget.seed.abs() % 900), () {
+      _timer = Timer.periodic(_frameDuration, (_) {
+        if (mounted) setState(() => _index = (_index + 1) % widget.frames.length);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _startTimer?.cancel();
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final frame = widget.frames[_index % widget.frames.length];
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 450),
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [...previous, if (current != null) current],
+      ),
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(_index),
+        tween: Tween(begin: 1.0, end: 1.08),
+        duration: _frameDuration + const Duration(milliseconds: 450),
+        builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+        child: Image.memory(
+          frame,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
+        ),
+      ),
     );
   }
 }
