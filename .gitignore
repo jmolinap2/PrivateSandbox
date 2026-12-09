@@ -1,3 +1,6 @@
-*.apk
 # APKs compilados: se publican como GitHub Releases, no en el repo
 *.apk
+
+# Caché de Dart y compilaciones del servidor
+services/self_hosted_dav/.dart_tool/
+services/self_hosted_dav/build/

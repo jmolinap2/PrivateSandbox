@@ -173,6 +173,11 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
   bool _isDisposing = false;
   Timer? _hideControlsTimer;
 
+  // The "Desliza arriba/abajo…" hints are shown the first time the controls
+  // appear and dropped once they auto-hide or the user performs a gesture —
+  // after that they'd just be clutter over the video.
+  bool _showGestureHints = true;
+
   IconData? _doubleTapIcon;
   Timer? _doubleTapBadgeTimer;
 
@@ -304,8 +309,40 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
     _cancelHideControls();
     if (!_engine.value.isPlaying) return;
     _hideControlsTimer = Timer(_hideControlsDelay, () {
-      if (mounted) setState(() => _controlsVisible = false);
+      if (mounted) {
+        setState(() {
+          _controlsVisible = false;
+          _showGestureHints = false;
+        });
+      }
     });
+  }
+
+  void _setBrightness(double value) {
+    setState(() => _brightness = value.clamp(0.0, 1.0));
+    _systemChannel.setScreenBrightness(_brightness);
+  }
+
+  void _setVolume(double value) {
+    setState(() => _volume = value.clamp(0.0, 1.0));
+    _engine.setVolume(_volume);
+  }
+
+  void _onSideBarStart({required bool brightness}) {
+    _cancelHideControls();
+    setState(() {
+      _showGestureHints = false;
+      _isAdjustingBrightness = brightness;
+      _isAdjustingVolume = !brightness;
+    });
+  }
+
+  void _onSideBarEnd() {
+    setState(() {
+      _isAdjustingBrightness = false;
+      _isAdjustingVolume = false;
+    });
+    _scheduleHideControls();
   }
 
   void _onTapVideo() {
@@ -371,6 +408,7 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
     setState(() {
       _isSeeking = true;
       _seekDeltaSeconds = 0;
+      _showGestureHints = false;
     });
   }
 
@@ -401,21 +439,16 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
       _verticalDragIsBrightness = isBrightness;
       _isAdjustingBrightness = isBrightness;
       _isAdjustingVolume = !isBrightness;
+      _showGestureHints = false;
     });
   }
 
   void _onVerticalDragUpdate(DragUpdateDetails details) {
     final height = MediaQuery.of(context).size.height;
     if (_verticalDragIsBrightness) {
-      setState(() {
-        _brightness = (_brightness - details.delta.dy / height).clamp(0.0, 1.0);
-      });
-      _systemChannel.setScreenBrightness(_brightness);
+      _setBrightness(_brightness - details.delta.dy / height);
     } else {
-      setState(() {
-        _volume = (_volume - details.delta.dy / height).clamp(0.0, 1.0);
-      });
-      _engine.setVolume(_volume);
+      _setVolume(_volume - details.delta.dy / height);
     }
   }
 
@@ -433,6 +466,10 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
     return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 
+  String _speedLabel(double speed) => speed == speed.roundToDouble()
+      ? '${speed.toInt()}x'
+      : '${speed}x';
+
   @override
   Widget build(BuildContext context) {
     if (_initializationFailed) {
@@ -445,11 +482,12 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
     }
     if (!_ready) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
+        child: CircularProgressIndicator(color: _accent),
       );
     }
     return SizedBox.expand(
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: _onTapVideo,
         onDoubleTapDown: _onDoubleTapDown,
         onHorizontalDragStart: _onHorizontalDragStart,
@@ -459,7 +497,6 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
         onVerticalDragUpdate: _onVerticalDragUpdate,
         onVerticalDragEnd: _onVerticalDragEnd,
         child: Stack(
-          alignment: Alignment.bottomCenter,
           children: [
             Center(
               child: AspectRatio(
@@ -467,12 +504,20 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
                 child: _engine.buildSurface(),
               ),
             ),
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: !_controlsVisible,
+                child: AnimatedOpacity(
+                  opacity: _controlsVisible ? 1 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  child: _buildOverlay(),
+                ),
+              ),
+            ),
             if (_doubleTapIcon != null)
               Positioned.fill(
-                child: Center(
-                  child: AnimatedOpacity(
-                    opacity: _doubleTapIcon != null ? 1 : 0,
-                    duration: const Duration(milliseconds: 150),
+                child: IgnorePointer(
+                  child: Center(
                     child: _Badge(
                       icon: _doubleTapIcon!,
                       label: '${_seekStepSeconds}s',
@@ -482,132 +527,231 @@ class _VideoBodyState extends ConsumerState<_VideoBody>
               ),
             if (_isSeeking)
               Positioned.fill(
-                child: Center(
-                  child: _Badge(
-                    icon: _seekDeltaSeconds >= 0
-                        ? Icons.fast_forward
-                        : Icons.fast_rewind,
-                    label:
-                        '${_seekDeltaSeconds >= 0 ? '+' : ''}${_seekDeltaSeconds.round()}s',
-                  ),
-                ),
+                child: IgnorePointer(child: Center(child: _buildSeekBadge())),
               ),
             if (_isAdjustingVolume)
               Positioned.fill(
-                child: Center(
-                  child: _Badge(
-                    icon: _volume == 0 ? Icons.volume_off : Icons.volume_up,
-                    label: '${(_volume * 100).round()}%',
+                child: IgnorePointer(
+                  child: Center(
+                    child: _Badge(
+                      icon: _volume == 0 ? Icons.volume_off : Icons.volume_up,
+                      label: '${(_volume * 100).round()}%',
+                    ),
                   ),
                 ),
               ),
             if (_isAdjustingBrightness)
               Positioned.fill(
-                child: Center(
-                  child: _Badge(
-                    icon: Icons.brightness_6,
-                    label: '${(_brightness * 100).round()}%',
+                child: IgnorePointer(
+                  child: Center(
+                    child: _Badge(
+                      icon: Icons.brightness_6,
+                      label: '${(_brightness * 100).round()}%',
+                    ),
                   ),
                 ),
               ),
-            IgnorePointer(
-              ignoring: !_controlsVisible,
-              child: AnimatedOpacity(
-                opacity: _controlsVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 250),
-                child: Stack(
-                  alignment: Alignment.bottomCenter,
-                  children: [
-                    Center(
-                      child: AnimatedBuilder(
-                        animation: _engine,
-                        builder: (context, _) => Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Retroceder 10 segundos',
-                              color: Colors.white,
-                              iconSize: 36,
-                              onPressed: () => _seekBy(-10),
-                              icon: const Icon(Icons.replay_10),
-                            ),
-                            IconButton(
-                              tooltip: _engine.value.isPlaying
-                                  ? 'Pausar'
-                                  : 'Reproducir',
-                              color: Colors.white,
-                              iconSize: 56,
-                              onPressed: _togglePlayback,
-                              icon: Icon(
-                                _engine.value.isPlaying
-                                    ? Icons.pause_circle
-                                    : Icons.play_circle,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Adelantar 10 segundos',
-                              color: Colors.white,
-                              iconSize: 36,
-                              onPressed: () => _seekBy(10),
-                              icon: const Icon(Icons.forward_10),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Row(
-                        children: [
-                          PopupMenuButton<double>(
-                            initialValue: _speed,
-                            onSelected: _setSpeed,
-                            itemBuilder: (context) => [
-                              for (final speed in _speeds)
-                                PopupMenuItem(
-                                  value: speed,
-                                  child: Text('${speed}x'),
-                                ),
-                            ],
-                            child: _Badge(
-                              icon: Icons.speed,
-                              label: '${_speed}x',
-                              compact: true,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: widget.onToggleFullscreen,
-                            child: _Badge(
-                              icon: widget.isFullscreen
-                                  ? Icons.fullscreen_exit
-                                  : Icons.fullscreen,
-                              label: '',
-                              compact: true,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _Controls(
-                      engine: _engine,
-                      format: _format,
-                      hasPrevious: widget.hasPrevious,
-                      hasNext: widget.hasNext,
-                      onPrevious: widget.onPrevious,
-                      onNext: widget.onNext,
-                    ),
-                  ],
-                ),
-              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Horizontal-drag feedback: the absolute target time, not just the delta,
+  /// so the user knows exactly where the release will land.
+  Widget _buildSeekBadge() {
+    final value = _engine.value;
+    final target =
+        value.position +
+        Duration(milliseconds: (_seekDeltaSeconds * 1000).round());
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (target > value.duration ? value.duration : target);
+    final delta = _seekDeltaSeconds.round();
+    return _Badge(
+      icon: delta >= 0 ? Icons.fast_forward : Icons.fast_rewind,
+      label:
+          '${_format(clamped)} / ${_format(value.duration)}  '
+          '(${delta >= 0 ? '+' : ''}${delta}s)',
+    );
+  }
+
+  Widget _buildOverlay() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0x99000000),
+            Color(0x00000000),
+            Color(0x00000000),
+            Color(0xD9000000),
+          ],
+          stops: [0, 0.22, 0.55, 1],
+        ),
+      ),
+      // SafeArea keeps the progress bar and buttons clear of the system
+      // navigation bar (3-button or gesture pill) in portrait, and of
+      // cutouts in landscape — the Scaffold only consumes the top inset
+      // (via its AppBar), never the bottom one.
+      child: SafeArea(
+        child: Column(
+          children: [
+            _buildTopBar(),
+            Expanded(child: _buildMiddle()),
+            _Controls(
+              engine: _engine,
+              format: _format,
+              hasPrevious: widget.hasPrevious,
+              hasNext: widget.hasNext,
+              onPrevious: widget.onPrevious,
+              onNext: widget.onNext,
+              onSeekBack: () => _seekBy(-_seekStepSeconds),
+              onSeekForward: () => _seekBy(_seekStepSeconds),
+              onTogglePlay: _togglePlayback,
+              onScrubStart: _cancelHideControls,
+              onScrubEnd: _scheduleHideControls,
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildTopBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+      child: Row(
+        children: [
+          PopupMenuButton<double>(
+            tooltip: 'Velocidad de reproducción',
+            initialValue: _speed,
+            onSelected: _setSpeed,
+            itemBuilder: (context) => [
+              for (final speed in _speeds)
+                PopupMenuItem(value: speed, child: Text(_speedLabel(speed))),
+            ],
+            child: _Pill(
+              child: Text(
+                _speedLabel(_speed),
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ),
+          const Expanded(
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _Pill(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock, size: 14, color: Colors.white),
+                      SizedBox(width: 6),
+                      Text(
+                        'Contenido protegido',
+                        style: TextStyle(color: Colors.white, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: widget.isFullscreen
+                ? 'Salir de pantalla completa'
+                : 'Pantalla completa',
+            color: Colors.white,
+            onPressed: widget.onToggleFullscreen,
+            icon: Icon(
+              widget.isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Brightness bar (left), gesture hints (centre) and volume bar (right).
+  Widget _buildMiddle() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final showBars = constraints.maxHeight >= 110;
+        final barHeight = (constraints.maxHeight - 56).clamp(60.0, 150.0);
+        return Row(
+          children: [
+            if (showBars)
+              Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: _LevelBar(
+                  icon: Icons.light_mode_outlined,
+                  value: _brightness,
+                  height: barHeight,
+                  semanticsLabel: 'Brillo',
+                  onChangeStart: () => _onSideBarStart(brightness: true),
+                  onChanged: _setBrightness,
+                  onChangeEnd: _onSideBarEnd,
+                ),
+              ),
+            Expanded(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _showGestureHints ? 1 : 0,
+                  duration: const Duration(milliseconds: 300),
+                  child: const Stack(
+                    children: [
+                      Align(
+                        alignment: Alignment(-0.85, -0.15),
+                        child: _GestureHint(
+                          hint: 'Desliza arriba/abajo',
+                          label: 'Brillo',
+                          icon: Icons.unfold_more,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment(0.85, -0.15),
+                        child: _GestureHint(
+                          hint: 'Desliza arriba/abajo',
+                          label: 'Volumen',
+                          icon: Icons.unfold_more,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment(0, 0.85),
+                        child: _GestureHint(
+                          hint: 'Desliza izquierda/derecha',
+                          label: 'Buscar',
+                          icon: Icons.code,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (showBars)
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: _LevelBar(
+                  icon: _volume == 0 ? Icons.volume_off : Icons.volume_up,
+                  value: _volume,
+                  height: barHeight,
+                  semanticsLabel: 'Volumen',
+                  onChangeStart: () => _onSideBarStart(brightness: false),
+                  onChanged: _setVolume,
+                  onChangeEnd: _onSideBarEnd,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
+
+const _accent = Color(0xFF2DD4BF);
 
 class _Controls extends StatefulWidget {
   const _Controls({
@@ -617,6 +761,11 @@ class _Controls extends StatefulWidget {
     required this.hasNext,
     required this.onPrevious,
     required this.onNext,
+    required this.onSeekBack,
+    required this.onSeekForward,
+    required this.onTogglePlay,
+    required this.onScrubStart,
+    required this.onScrubEnd,
   });
 
   final VideoEngine engine;
@@ -625,6 +774,11 @@ class _Controls extends StatefulWidget {
   final bool hasNext;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
+  final VoidCallback onSeekBack;
+  final VoidCallback onSeekForward;
+  final VoidCallback onTogglePlay;
+  final VoidCallback onScrubStart;
+  final VoidCallback onScrubEnd;
 
   @override
   State<_Controls> createState() => _ControlsState();
@@ -633,72 +787,144 @@ class _Controls extends StatefulWidget {
 class _ControlsState extends State<_Controls> {
   double? _dragValue;
 
+  static const _timeStyle = TextStyle(
+    color: Colors.white,
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   @override
   Widget build(BuildContext context) {
     final engine = widget.engine;
-    final hasPrevious = widget.hasPrevious;
-    final hasNext = widget.hasNext;
     final format = widget.format;
-    final showQueueControls = hasPrevious || hasNext;
+    final showQueueControls = widget.hasPrevious || widget.hasNext;
     return AnimatedBuilder(
       animation: engine,
       builder: (context, _) {
         final value = engine.value;
         final durationMs = value.duration.inMilliseconds;
+        final max = durationMs > 0 ? durationMs.toDouble() : 1.0;
+        final current = (_dragValue ?? value.position.inMilliseconds.toDouble())
+            .clamp(0.0, max);
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (showQueueControls)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    IconButton(
-                      icon: const Icon(
-                        Icons.skip_previous,
-                        color: Colors.white,
-                      ),
-                      onPressed: hasPrevious ? widget.onPrevious : null,
-                      disabledColor: Colors.white24,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.skip_next, color: Colors.white),
-                      onPressed: hasNext ? widget.onNext : null,
-                      disabledColor: Colors.white24,
-                    ),
-                  ],
-                ),
               Row(
                 children: [
                   Text(
-                    format(value.position),
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    format(Duration(milliseconds: current.round())),
+                    style: _timeStyle,
                   ),
                   Expanded(
-                    child: Slider(
-                      min: 0,
-                      max: durationMs > 0 ? durationMs.toDouble() : 1,
-                      value:
-                          (_dragValue ??
-                                  value.position.inMilliseconds.toDouble())
-                              .clamp(
-                                0,
-                                durationMs > 0 ? durationMs.toDouble() : 1.0,
-                              ),
-                      onChanged: durationMs > 0
-                          ? (v) => setState(() => _dragValue = v)
-                          : null,
-                      onChangeEnd: (v) {
-                        engine.seekTo(Duration(milliseconds: v.round()));
-                        setState(() => _dragValue = null);
-                      },
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: _dragValue == null ? 4 : 6,
+                        activeTrackColor: _accent,
+                        inactiveTrackColor: Colors.white24,
+                        thumbColor: _accent,
+                        overlayColor: _accent.withValues(alpha: 0.25),
+                        trackShape: const RoundedRectSliderTrackShape(),
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 8,
+                          elevation: 3,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 18,
+                        ),
+                        showValueIndicator:
+                            ShowValueIndicator.onlyForContinuous,
+                        valueIndicatorColor: _accent,
+                        valueIndicatorTextStyle: const TextStyle(
+                          color: Colors.black,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: Slider(
+                        min: 0,
+                        max: max,
+                        value: current,
+                        label: format(Duration(milliseconds: current.round())),
+                        onChangeStart: (_) => widget.onScrubStart(),
+                        onChanged: durationMs > 0
+                            ? (v) => setState(() => _dragValue = v)
+                            : null,
+                        onChangeEnd: (v) {
+                          engine.seekTo(Duration(milliseconds: v.round()));
+                          setState(() => _dragValue = null);
+                          widget.onScrubEnd();
+                        },
+                      ),
                     ),
                   ),
-                  Text(
-                    format(value.duration),
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  Text(format(value.duration), style: _timeStyle),
+                ],
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (showQueueControls)
+                    IconButton(
+                      tooltip: 'Anterior',
+                      iconSize: 30,
+                      color: Colors.white,
+                      disabledColor: Colors.white24,
+                      onPressed: widget.hasPrevious ? widget.onPrevious : null,
+                      icon: const Icon(Icons.skip_previous),
+                    ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Retroceder 10 segundos',
+                    iconSize: 32,
+                    color: Colors.white,
+                    onPressed: widget.onSeekBack,
+                    icon: const Icon(Icons.replay_10),
                   ),
+                  const SizedBox(width: 16),
+                  IconButton(
+                    tooltip: value.isPlaying ? 'Pausar' : 'Reproducir',
+                    iconSize: 36,
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(64, 64),
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      shape: const CircleBorder(
+                        side: BorderSide(color: Colors.white24),
+                      ),
+                    ),
+                    onPressed: widget.onTogglePlay,
+                    icon: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      transitionBuilder: (child, animation) =>
+                          ScaleTransition(scale: animation, child: child),
+                      child: Icon(
+                        value.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        key: ValueKey(value.isPlaying),
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  IconButton(
+                    tooltip: 'Adelantar 10 segundos',
+                    iconSize: 32,
+                    color: Colors.white,
+                    onPressed: widget.onSeekForward,
+                    icon: const Icon(Icons.forward_10),
+                  ),
+                  const SizedBox(width: 8),
+                  if (showQueueControls)
+                    IconButton(
+                      tooltip: 'Siguiente',
+                      iconSize: 30,
+                      color: Colors.white,
+                      disabledColor: Colors.white24,
+                      onPressed: widget.hasNext ? widget.onNext : null,
+                      icon: const Icon(Icons.skip_next),
+                    ),
                 ],
               ),
             ],
@@ -709,32 +935,211 @@ class _ControlsState extends State<_Controls> {
   }
 }
 
-class _Badge extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool compact;
+/// Vertical level indicator (brightness/volume) that can also be dragged or
+/// tapped directly. Being deeper in the tree than the screen-wide vertical
+/// drag detector, it wins the gesture arena for drags that start on it.
+class _LevelBar extends StatelessWidget {
+  const _LevelBar({
+    required this.icon,
+    required this.value,
+    required this.height,
+    required this.semanticsLabel,
+    required this.onChangeStart,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
 
-  const _Badge({required this.icon, required this.label, this.compact = false});
+  final IconData icon;
+  final double value;
+  final double height;
+  final String semanticsLabel;
+  final VoidCallback onChangeStart;
+  final ValueChanged<double> onChanged;
+  final VoidCallback onChangeEnd;
+
+  void _setFrom(Offset local) => onChanged(1 - local.dy / height);
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: semanticsLabel,
+      value: '${(value * 100).round()}%',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: Colors.white),
+              const SizedBox(height: 10),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: (d) {
+                  onChangeStart();
+                  _setFrom(d.localPosition);
+                },
+                onVerticalDragUpdate: (d) => _setFrom(d.localPosition),
+                onVerticalDragEnd: (_) => onChangeEnd(),
+                onTapDown: (d) {
+                  onChangeStart();
+                  _setFrom(d.localPosition);
+                },
+                onTapUp: (_) => onChangeEnd(),
+                onTapCancel: onChangeEnd,
+                child: SizedBox(
+                  width: 40,
+                  height: height,
+                  child: CustomPaint(painter: _LevelBarPainter(value)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LevelBarPainter extends CustomPainter {
+  _LevelBarPainter(this.value);
+
+  final double value;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const trackWidth = 4.0;
+    final x = size.width / 2;
+    final track = RRect.fromRectAndRadius(
+      Rect.fromLTWH(x - trackWidth / 2, 0, trackWidth, size.height),
+      const Radius.circular(2),
+    );
+    canvas.drawRRect(track, Paint()..color = Colors.white24);
+    final fillTop = size.height * (1 - value.clamp(0.0, 1.0));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          x - trackWidth / 2,
+          fillTop,
+          trackWidth,
+          size.height - fillTop,
+        ),
+        const Radius.circular(2),
+      ),
+      Paint()..color = _accent,
+    );
+    canvas.drawCircle(Offset(x, fillTop), 7, Paint()..color = _accent);
+  }
+
+  @override
+  bool shouldRepaint(_LevelBarPainter oldDelegate) =>
+      oldDelegate.value != value;
+}
+
+class _GestureHint extends StatelessWidget {
+  const _GestureHint({
+    required this.hint,
+    required this.label,
+    required this.icon,
+  });
+
+  final String hint;
+  final String label;
+  final IconData icon;
+
+  static const _shadow = [Shadow(blurRadius: 6, color: Colors.black87)];
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            hint,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              shadows: _shadow,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: Colors.white70, shadows: _shadow),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  shadows: _shadow,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.child});
+
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.black54,
+        color: Colors.black.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _Badge({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 16,
-          vertical: compact ? 6 : 10,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: Colors.white, size: compact ? 16 : 24),
+            Icon(icon, color: Colors.white, size: 24),
             if (label.isNotEmpty) ...[
               const SizedBox(width: 6),
-              Text(label, style: const TextStyle(color: Colors.white)),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
             ],
           ],
         ),
