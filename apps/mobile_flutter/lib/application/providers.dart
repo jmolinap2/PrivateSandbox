@@ -30,8 +30,10 @@ import '../infrastructure/database/vault_tag_repository_impl.dart';
 import '../infrastructure/encryption/key_manager.dart';
 import '../infrastructure/platform/isolated_space_channel.dart';
 import '../infrastructure/platform/original_location_channel.dart';
+import '../infrastructure/platform/privacy_channel.dart';
 import '../infrastructure/platform/system_channel.dart';
 import '../infrastructure/settings/import_preferences.dart';
+import '../infrastructure/settings/privacy_settings.dart';
 import '../infrastructure/update/app_update_service.dart';
 import '../infrastructure/synchronization/sync_configuration_store.dart';
 import '../media_engine/abstractions/audio_engine.dart';
@@ -44,6 +46,7 @@ import 'export/export_use_case.dart';
 import 'export/share_use_case.dart';
 import 'import/import_use_case.dart';
 import 'playback/playback_use_case.dart';
+import 'privacy/intruder_photo_service.dart';
 import 'recovery/recovery_use_case.dart';
 import 'synchronization/configured_synchronization_service.dart';
 import 'synchronization/device_enrollment_service.dart';
@@ -118,6 +121,27 @@ final activityRepositoryProvider = Provider<ActivityRepository>((ref) {
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepositoryImpl(secureStorage: ref.watch(secureStorageProvider));
+});
+
+final privacyChannelProvider = Provider<PrivacyChannel>((ref) {
+  return PrivacyChannel();
+});
+
+final privacySettingsProvider = Provider<PrivacySettings>((ref) {
+  return PrivacySettings(ref.watch(secureStorageProvider));
+});
+
+/// Whether the app presents itself as a calculator.
+final disguiseEnabledProvider = FutureProvider<bool>((ref) {
+  return ref.watch(privacySettingsProvider).isDisguiseEnabled();
+});
+
+final intruderPhotoServiceProvider = Provider<IntruderPhotoService>((ref) {
+  return IntruderPhotoService(
+    ref.watch(privacyChannelProvider),
+    ref.watch(privacySettingsProvider),
+    ref.watch(keyManagerProvider),
+  );
 });
 
 final originalLocationChannelProvider = Provider<OriginalLocationChannel>((

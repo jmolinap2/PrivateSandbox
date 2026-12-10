@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/entities/activity_event.dart';
+import '../../domain/repositories/auth_repository.dart';
 import '../providers.dart';
 import 'lock_state.dart';
 
@@ -30,15 +33,33 @@ class AuthController extends Notifier<LockState> {
     state = LockState.unlocked;
   }
 
+  /// True when [pin] opened something: the vault, or the decoy.
   Future<bool> unlockWithPin(String pin) async {
-    final ok = await ref.read(authRepositoryProvider).verifyPin(pin);
-    if (ok) {
-      await _prepareVaultAfterAuthentication();
-      state = LockState.unlocked;
-    } else {
-      await _logAccessDenied('PIN incorrecto');
+    switch (await ref.read(authRepositoryProvider).checkPin(pin)) {
+      case PinCheck.correct:
+        await _prepareVaultAfterAuthentication();
+        state = LockState.unlocked;
+        return true;
+      case PinCheck.decoy:
+        state = LockState.decoy;
+        return true;
+      case PinCheck.wrong:
+      case PinCheck.throttled:
+        unawaited(_photographIntruder());
+        await _logAccessDenied('PIN incorrecto');
+        return false;
     }
-    return ok;
+  }
+
+  Future<void> _photographIntruder() async {
+    try {
+      // One mistype is normal; two in a row is worth a photo.
+      final failures = await ref.read(authRepositoryProvider).getFailedPinAttempts();
+      if (failures < 2) return;
+      await ref.read(intruderPhotoServiceProvider).capture();
+    } catch (_) {
+      // Must never get in the way of the lock screen.
+    }
   }
 
   Future<bool> unlockWithBiometrics() async {

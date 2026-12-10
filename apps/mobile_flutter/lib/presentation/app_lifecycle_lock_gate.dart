@@ -51,7 +51,8 @@ class _AppLifecycleLockGateState extends ConsumerState<AppLifecycleLockGate> wit
     final pausedAt = _pausedAt;
     _pausedAt = null;
     if (pausedAt == null) return;
-    if (ref.read(authControllerProvider) != LockState.unlocked) return;
+    final lockState = ref.read(authControllerProvider);
+    if (lockState != LockState.unlocked && lockState != LockState.decoy) return;
 
     unawaited(_maybeLock(DateTime.now().difference(pausedAt)));
   }

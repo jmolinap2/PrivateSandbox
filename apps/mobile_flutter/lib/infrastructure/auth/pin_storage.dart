@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../domain/repositories/auth_repository.dart';
 import '../../shared/utils/random_bytes.dart';
 
 /// Stores only a salted PBKDF2 hash of the vault PIN — never the PIN itself
@@ -15,6 +16,8 @@ class PinStorage {
   static const _pinSaltKey = 'vault_pin_salt_v1';
   static const _failedAttemptsKey = 'vault_pin_failed_attempts_v1';
   static const _retryAfterKey = 'vault_pin_retry_after_v1';
+  static const _decoyHashKey = 'vault_decoy_pin_hash_v1';
+  static const _decoySaltKey = 'vault_decoy_pin_salt_v1';
   static const _freeAttempts = 5;
   static const _initialBackoffSeconds = 30;
   static const _maximumBackoffSeconds = 60 * 60;
@@ -49,6 +52,54 @@ class PinStorage {
       await _recordFailure();
     }
     return matches;
+  }
+
+  /// Checks a lock-screen entry against the real and the decoy PIN.
+  ///
+  /// A decoy entry leaves the failure counter untouched: clearing it would let
+  /// someone who was given the decoy reset the throttle between guesses at the
+  /// real PIN.
+  Future<PinCheck> checkPin(String pin) async {
+    if (await getRetryDelay() != null) return PinCheck.throttled;
+    if (await _matches(pin, _pinSaltKey, _pinHashKey)) {
+      await _clearFailures();
+      return PinCheck.correct;
+    }
+    if (await _matches(pin, _decoySaltKey, _decoyHashKey)) {
+      return PinCheck.decoy;
+    }
+    await _recordFailure();
+    return PinCheck.wrong;
+  }
+
+  Future<int> getFailedAttempts() async =>
+      int.tryParse(await _secureStorage.read(key: _failedAttemptsKey) ?? '') ?? 0;
+
+  Future<bool> hasDecoyPin() async =>
+      (await _secureStorage.read(key: _decoyHashKey)) != null;
+
+  Future<bool> isDecoyPin(String pin) => _matches(pin, _decoySaltKey, _decoyHashKey);
+
+  Future<bool> setDecoyPin(String pin) async {
+    if (await _matches(pin, _pinSaltKey, _pinHashKey)) return false;
+    final salt = randomBytes(16);
+    final hash = await _derive(pin, salt);
+    await _secureStorage.write(key: _decoySaltKey, value: base64Encode(salt));
+    await _secureStorage.write(key: _decoyHashKey, value: base64Encode(hash));
+    return true;
+  }
+
+  Future<void> removeDecoyPin() async {
+    await _secureStorage.delete(key: _decoyHashKey);
+    await _secureStorage.delete(key: _decoySaltKey);
+  }
+
+  Future<bool> _matches(String pin, String saltKey, String hashKey) async {
+    final saltB64 = await _secureStorage.read(key: saltKey);
+    final hashB64 = await _secureStorage.read(key: hashKey);
+    if (saltB64 == null || hashB64 == null) return false;
+    final actual = await _derive(pin, base64Decode(saltB64));
+    return _constantTimeEquals(actual, base64Decode(hashB64));
   }
 
   /// Returns the remaining persistent backoff after repeated invalid PINs.

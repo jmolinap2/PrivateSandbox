@@ -14,6 +14,7 @@ import '../storage/storage_screen.dart';
 import '../synchronization/sync_screen.dart';
 import '../trash/trash_screen.dart';
 import 'change_pin_screen.dart';
+import 'privacy_settings_section.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -162,6 +163,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: const Text('Bloquear ahora'),
                   onTap: () => ref.read(authControllerProvider.notifier).lock(),
                 ),
+                const Divider(),
+                const PrivacySettingsSection(),
                 const Divider(),
                 ListTile(
                   leading: const Icon(Icons.workspaces_outline),

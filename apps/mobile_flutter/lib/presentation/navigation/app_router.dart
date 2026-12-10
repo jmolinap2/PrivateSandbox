@@ -4,9 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../application/auth/auth_controller.dart';
 import '../../application/auth/lock_state.dart';
+import '../screens/auth/lock_screen.dart';
 import '../screens/auth/pin_setup_screen.dart';
-import '../screens/auth/pin_unlock_screen.dart';
 import '../screens/auth/splash_screen.dart';
+import '../screens/decoy/decoy_shell.dart';
 import '../screens/viewer/viewer_screen.dart';
 import 'app_routes.dart';
 import 'app_shell.dart';
@@ -39,11 +40,15 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           return location == AppRoutes.pinSetup ? null : AppRoutes.pinSetup;
         case LockState.locked:
           return location == AppRoutes.pinUnlock ? null : AppRoutes.pinUnlock;
+        case LockState.decoy:
+          // The decoy can't reach any real screen.
+          return location == AppRoutes.decoy ? null : AppRoutes.decoy;
         case LockState.unlocked:
           final isAuthRoute =
               location == AppRoutes.splash ||
               location == AppRoutes.pinSetup ||
-              location == AppRoutes.pinUnlock;
+              location == AppRoutes.pinUnlock ||
+              location == AppRoutes.decoy;
           return isAuthRoute ? AppRoutes.gallery : null;
       }
     },
@@ -58,7 +63,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.pinUnlock,
-        builder: (context, state) => const PinUnlockScreen(),
+        builder: (context, state) => const LockScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.decoy,
+        builder: (context, state) => const DecoyShell(),
       ),
       GoRoute(
         path: AppRoutes.gallery,

@@ -33,6 +33,24 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<Duration?> getPinRetryDelay() => _pinStorage.getRetryDelay();
 
   @override
+  Future<PinCheck> checkPin(String pin) => _pinStorage.checkPin(pin);
+
+  @override
+  Future<int> getFailedPinAttempts() => _pinStorage.getFailedAttempts();
+
+  @override
+  Future<bool> hasDecoyPin() => _pinStorage.hasDecoyPin();
+
+  @override
+  Future<bool> isDecoyPin(String pin) => _pinStorage.isDecoyPin(pin);
+
+  @override
+  Future<bool> setDecoyPin(String pin) => _pinStorage.setDecoyPin(pin);
+
+  @override
+  Future<void> removeDecoyPin() => _pinStorage.removeDecoyPin();
+
+  @override
   Future<bool> isBiometricAvailable() => _biometricService.isAvailable();
 
   @override

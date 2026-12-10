@@ -29,6 +29,16 @@ class VaultPaths {
     return dir;
   }
 
+  /// Encrypted photos taken after wrong PIN attempts.
+  static Future<Directory> intruderPhotosDir() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(base.path, 'intruder_photos'));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
   /// Scratch space for files decrypted only long enough to be played or
   /// viewed. Cleared on every app start in addition to being cleaned up
   /// right after each viewer closes.

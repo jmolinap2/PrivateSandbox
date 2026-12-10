@@ -12,7 +12,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import com.privatesandbox.mobile_flutter.MainActivity
 
 /**
  * "Apps aisladas": PrivateSandbox can own an Android work profile and clone
@@ -52,6 +51,17 @@ object IsolatedSpace {
         context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
 
     fun isProfileOwnerHere(context: Context) = dpm(context).isProfileOwnerApp(context.packageName)
+
+    /** No PrivateSandbox icon (with an empty vault) in the work profile. */
+    fun disableLaunchers(context: Context) {
+        listOf("MainActivity", "LauncherDefault", "LauncherCalculator").forEach { name ->
+            context.packageManager.setComponentEnabledSetting(
+                ComponentName(context.packageName, "com.privatesandbox.mobile_flutter.$name"),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
 
     /**
      * Runs inside the profile once provisioning finishes, and again after
@@ -94,13 +104,7 @@ object IsolatedSpace {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP,
             )
-            // No second PrivateSandbox icon (with an empty vault) in the
-            // work profile's launcher.
-            pm.setComponentEnabledSetting(
-                ComponentName(context, MainActivity::class.java),
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP,
-            )
+            disableLaunchers(context)
             dpm.setProfileEnabled(admin)
             if (IsolatedSpaceHiding.isEnabled(context)) IsolatedSpaceHiding.hideAll(context)
         } catch (e: Exception) {

@@ -57,6 +57,8 @@ class IsolatedSpaceCommandActivity : Activity() {
             return
         }
         try {
+            // Also covers launcher entries added by an app update.
+            IsolatedSpace.disableLaunchers(this)
             execute(request)
         } catch (e: Exception) {
             Log.e(TAG, "command ${request.action} failed", e)

@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.privatesandbox.mobile_flutter.isolated.IsolatedSpaceBridge
+import com.privatesandbox.mobile_flutter.privacy.PrivacyBridge
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -46,6 +47,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingDeleteResult: MethodChannel.Result? = null
     private lateinit var deleteRequestLauncher: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var isolatedSpace: IsolatedSpaceBridge
+    private lateinit var privacy: PrivacyBridge
     // True at launch too: the process may have been killed while a clone was
     // still visible.
     private var returnedFromBackground = true
@@ -66,6 +68,7 @@ class MainActivity : FlutterFragmentActivity() {
                 pendingDeleteResult = null
             }
         isolatedSpace = IsolatedSpaceBridge(this)
+        privacy = PrivacyBridge(this)
         super.onCreate(savedInstanceState)
     }
 
@@ -79,13 +82,14 @@ class MainActivity : FlutterFragmentActivity() {
         super.onPostResume()
         if (returnedFromBackground) {
             returnedFromBackground = false
-            isolatedSpace.hideAfterReturning()
+            if (!isolatedSpace.syncAfterUpdate()) isolatedSpace.hideAfterReturning()
         }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         isolatedSpace.attach(flutterEngine.dartExecutor.binaryMessenger)
+        privacy.attach(flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_STORE_CHANNEL)
             .setMethodCallHandler { call, result ->

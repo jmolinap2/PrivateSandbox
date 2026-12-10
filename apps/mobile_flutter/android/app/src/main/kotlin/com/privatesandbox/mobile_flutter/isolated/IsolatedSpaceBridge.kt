@@ -35,6 +35,7 @@ private const val PREF_CLONES = "clones"
 private const val PREF_HIDDEN_MODE = "hidden_mode"
 /** A clone was opened and hasn't been hidden again yet. */
 private const val PREF_REVEALED = "revealed"
+private const val PREF_SYNCED_UPDATE = "synced_update"
 
 /**
  * Personal-side half of "Apps aisladas" (see [IsolatedSpace]). Must be
@@ -125,6 +126,25 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
         launch(command(IsolatedSpace.ACTION_HIDE_ALL, emptyList()), null) {
             prefs.edit().putBoolean(PREF_REVEALED, false).apply()
         }
+    }
+
+    /**
+     * Once after each app update, sends the profile copy a command so it can
+     * tidy up (e.g. disable launcher entries the new version added). HyperOS
+     * doesn't reliably deliver the update broadcast inside the profile.
+     * Returns whether a command was sent.
+     */
+    fun syncAfterUpdate(): Boolean {
+        if (inFlight || spaceUser() == null) return false
+        val updatedAt = activity.packageManager.getPackageInfo(activity.packageName, 0).lastUpdateTime
+        if (prefs.getLong(PREF_SYNCED_UPDATE, 0L) == updatedAt) return false
+        prefs.edit().putLong(PREF_SYNCED_UPDATE, updatedAt).apply()
+        // Freezing nothing is a harmless no-op when hidden mode is off.
+        val action = if (hiddenMode()) IsolatedSpace.ACTION_HIDE_ALL else IsolatedSpace.ACTION_FREEZE
+        launch(command(action, emptyList()), null) {
+            prefs.edit().putBoolean(PREF_REVEALED, false).apply()
+        }
+        return true
     }
 
     private fun hiddenMode() = prefs.getBoolean(PREF_HIDDEN_MODE, true)

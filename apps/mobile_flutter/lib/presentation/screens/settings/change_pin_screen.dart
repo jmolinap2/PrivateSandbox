@@ -57,7 +57,16 @@ class _ChangePinScreenState extends ConsumerState<ChangePinScreen> {
           _step = _Step.confirmNew;
         });
       case _Step.confirmNew:
-        if (_current == _newPin) {
+        if (_current == _newPin &&
+            await ref.read(authRepositoryProvider).isDecoyPin(_current)) {
+          // The real PIN wins on the lock screen, so the decoy would stop working.
+          setState(() {
+            _error = 'Ese es tu PIN señuelo. Elige otro.';
+            _current = '';
+            _newPin = '';
+            _step = _Step.enterNew;
+          });
+        } else if (_current == _newPin) {
           await ref.read(authRepositoryProvider).setPin(_current);
           if (mounted) Navigator.of(context).pop();
         } else {
