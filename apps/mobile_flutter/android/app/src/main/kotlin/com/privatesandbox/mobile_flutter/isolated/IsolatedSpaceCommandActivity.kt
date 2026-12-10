@@ -43,7 +43,8 @@ class IsolatedSpaceCommandActivity : Activity() {
         super.onCreate(savedInstanceState)
         val request = intent
         if (request == null || callingPackage != packageName || !IsolatedSpace.isProfileOwnerHere(this)) {
-            complete(false)
+            Log.w(TAG, "command rejected: caller=$callingPackage")
+            complete(false, "El espacio aislado rechazó la orden")
             return
         }
         try {

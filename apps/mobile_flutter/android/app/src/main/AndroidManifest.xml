@@ -77,6 +77,13 @@
                 <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".isolated.IsolatedSpaceUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".isolated.IsolatedSpaceProvisioningActivity"
             android:exported="true"

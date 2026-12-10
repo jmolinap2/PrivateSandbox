@@ -3,6 +3,7 @@ package com.privatesandbox.mobile_flutter.isolated
 import android.app.Activity
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -46,9 +47,10 @@ object IsolatedSpace {
     fun isProfileOwnerHere(context: Context) = dpm(context).isProfileOwnerApp(context.packageName)
 
     /**
-     * Runs inside the new profile once provisioning finishes. Idempotent: it
-     * is reached both from the provisioning-complete broadcast and from the
-     * admin-policy-compliance activity, depending on the Android version.
+     * Runs inside the profile once provisioning finishes, and again after
+     * every app update so that setup fixes reach spaces that already exist.
+     * Idempotent: provisioning may reach it through more than one path,
+     * depending on the Android version.
      */
     fun finishProfileSetup(context: Context) {
         if (!isProfileOwnerHere(context)) return
@@ -64,7 +66,12 @@ object IsolatedSpace {
                 addAction(ACTION_INSTALL_APK)
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
-            dpm.addCrossProfileIntentFilter(admin, filter, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED)
+            // The flag names who is being reached: "managed can access
+            // parent['s intents]" means an intent sent from the personal side
+            // resolves in here. Cleared first so a re-run replaces whatever an
+            // earlier version registered.
+            dpm.clearCrossProfileIntentFilters(admin)
+            dpm.addCrossProfileIntentFilter(admin, filter, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT)
 
             val pm = context.packageManager
             // The command entry point only exists in the profile copy; in the
@@ -87,6 +94,19 @@ object IsolatedSpace {
             dpm.setProfileEnabled(admin)
         } catch (e: Exception) {
             Log.e(TAG, "finishProfileSetup failed", e)
+        }
+    }
+}
+
+/**
+ * Re-applies the profile setup when the app is updated. Android delivers this
+ * to each profile the app is installed in; outside our work profile
+ * [IsolatedSpace.finishProfileSetup] does nothing.
+ */
+class IsolatedSpaceUpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            IsolatedSpace.finishProfileSetup(context)
         }
     }
 }
