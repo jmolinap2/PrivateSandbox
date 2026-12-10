@@ -130,15 +130,10 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
     }
   }
 
-  Future<void> _open(IsolatedApp app) => _run(() async {
-    if (app.frozen && !await _channel.setFrozen([app.packageName], false)) {
-      return false;
-    }
-    if (!await _channel.launchClone(app.packageName)) {
-      throw IsolatedSpaceException('${app.label} no se puede abrir.');
-    }
-    return true;
-  });
+  Future<void> _open(IsolatedApp app) =>
+      _run(() => _channel.launchClone(app.packageName));
+
+  bool get _hiddenMode => _status?.hiddenMode ?? true;
 
   Future<void> _showActions(IsolatedApp app) async {
     final action = await showModalBottomSheet<_CloneAction>(
@@ -150,7 +145,9 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
             ListTile(
               leading: AppIcon(app: app, size: 36),
               title: Text(app.label),
-              subtitle: Text(app.frozen ? 'Congelada' : 'Clon aislado'),
+              subtitle: Text(
+                app.frozen && !_hiddenMode ? 'Congelada' : 'Clon aislado',
+              ),
             ),
             const Divider(height: 1),
             ListTile(
@@ -158,16 +155,20 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
               title: const Text('Abrir'),
               onTap: () => Navigator.of(context).pop(_CloneAction.open),
             ),
-            ListTile(
-              leading: Icon(app.frozen ? Icons.wb_sunny_outlined : Icons.ac_unit),
-              title: Text(app.frozen ? 'Descongelar' : 'Congelar'),
-              subtitle: Text(
-                app.frozen
-                    ? 'Vuelve a aparecer y recibir notificaciones'
-                    : 'La oculta y detiene hasta que la descongeles',
+            // In hidden mode every clone is already frozen when not in use.
+            if (!_hiddenMode)
+              ListTile(
+                leading: Icon(
+                  app.frozen ? Icons.wb_sunny_outlined : Icons.ac_unit,
+                ),
+                title: Text(app.frozen ? 'Descongelar' : 'Congelar'),
+                subtitle: Text(
+                  app.frozen
+                      ? 'Vuelve a aparecer y recibir notificaciones'
+                      : 'La oculta y detiene hasta que la descongeles',
+                ),
+                onTap: () => Navigator.of(context).pop(_CloneAction.freeze),
               ),
-              onTap: () => Navigator.of(context).pop(_CloneAction.freeze),
-            ),
             ListTile(
               leading: Icon(
                 Icons.delete_outline,
@@ -204,7 +205,7 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
       appBar: AppBar(
         title: const Text('Apps aisladas'),
         actions: [
-          if (active.isNotEmpty)
+          if (!_hiddenMode && active.isNotEmpty)
             IconButton(
               tooltip: 'Congelar todas',
               icon: const Icon(Icons.ac_unit),
@@ -267,6 +268,28 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
         onCreate: () => _run(_channel.createSpace),
       );
     }
+    return Column(
+      children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.visibility_off_outlined),
+          title: const Text('Modo oculto'),
+          subtitle: Text(
+            status.hiddenMode
+                ? 'Las apps solo aparecen al abrirlas desde aquí. Ocultas no envían notificaciones.'
+                : 'Las apps se ven en el teléfono, también fuera de PrivateSandbox.',
+          ),
+          value: status.hiddenMode,
+          onChanged: _busy
+              ? null
+              : (value) => _run(() => _channel.setHiddenMode(value)),
+        ),
+        const Divider(height: 1),
+        Expanded(child: _buildClones(status.hiddenMode)),
+      ],
+    );
+  }
+
+  Widget _buildClones(bool hiddenMode) {
     if (_clones.isEmpty) {
       return const EmptyState(
         icon: Icons.apps_outlined,
@@ -293,6 +316,7 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
                 index: index,
                 child: _CloneTile(
                   app: app,
+                  showFrozen: !hiddenMode && app.frozen,
                   onTap: () => _open(app),
                   onLongPress: () => _showActions(app),
                 ),
@@ -304,7 +328,9 @@ class _IsolatedAppsScreenState extends ConsumerState<IsolatedAppsScreen>
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 96),
             child: Text(
-              'Mantén presionada una app para congelarla o quitarla.',
+              hiddenMode
+                  ? 'Mantén presionada una app para quitarla.'
+                  : 'Mantén presionada una app para congelarla o quitarla.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.outline,
@@ -324,11 +350,13 @@ enum _CloneAction { open, freeze, remove }
 class _CloneTile extends StatelessWidget {
   const _CloneTile({
     required this.app,
+    required this.showFrozen,
     required this.onTap,
     required this.onLongPress,
   });
 
   final IsolatedApp app;
+  final bool showFrozen;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -347,10 +375,10 @@ class _CloneTile extends StatelessWidget {
               clipBehavior: Clip.none,
               children: [
                 Opacity(
-                  opacity: app.frozen ? 0.4 : 1,
+                  opacity: showFrozen ? 0.4 : 1,
                   child: AppIcon(app: app, size: 56),
                 ),
-                if (app.frozen)
+                if (showFrozen)
                   Positioned(
                     right: -4,
                     bottom: -4,
@@ -416,13 +444,13 @@ class _SetupView extends StatelessWidget {
           text: 'Cada copia tiene sus propios datos. La original no se toca.',
         ),
         const _Point(
-          icon: Icons.ac_unit,
-          text: 'Congélalas cuando no quieras que aparezcan ni te notifiquen.',
+          icon: Icons.visibility_off_outlined,
+          text: 'Quedan ocultas en el teléfono: solo se abren desde PrivateSandbox.',
         ),
         const _Point(
           icon: Icons.info_outline,
           text:
-              'Android lo crea como un "perfil de trabajo": verás sus apps con un icono de maletín.',
+              'Android lo crea como un "perfil de trabajo", que seguirá figurando en los Ajustes del teléfono.',
         ),
         const SizedBox(height: 24),
         FilledButton.icon(

@@ -33,11 +33,18 @@ object IsolatedSpace {
     const val ACTION_REMOVE = "com.privatesandbox.isolated.REMOVE"
     const val ACTION_FREEZE = "com.privatesandbox.isolated.FREEZE"
     const val ACTION_INSTALL_APK = "com.privatesandbox.isolated.INSTALL_APK"
+    const val ACTION_OPEN = "com.privatesandbox.isolated.OPEN"
+    const val ACTION_HIDE_ALL = "com.privatesandbox.isolated.HIDE_ALL"
+    const val ACTION_SET_HIDDEN_MODE = "com.privatesandbox.isolated.SET_HIDDEN_MODE"
     const val EXTRA_PACKAGES = "packages"
     const val EXTRA_FROZEN = "frozen"
     const val EXTRA_IS_SYSTEM = "is_system"
     const val EXTRA_APK_PATHS = "apk_paths"
     const val EXTRA_ERROR = "error"
+    const val EXTRA_HIDDEN = "hidden"
+    const val EXTRA_PACKAGE = "package"
+    const val EXTRA_LABEL = "label"
+    const val EXTRA_ICON = "icon"
 
     fun admin(context: Context) = ComponentName(context, IsolatedSpaceAdminReceiver::class.java)
 
@@ -64,6 +71,9 @@ object IsolatedSpace {
                 addAction(ACTION_REMOVE)
                 addAction(ACTION_FREEZE)
                 addAction(ACTION_INSTALL_APK)
+                addAction(ACTION_OPEN)
+                addAction(ACTION_HIDE_ALL)
+                addAction(ACTION_SET_HIDDEN_MODE)
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
             // The flag names who is being reached: "managed can access
@@ -92,6 +102,7 @@ object IsolatedSpace {
                 PackageManager.DONT_KILL_APP,
             )
             dpm.setProfileEnabled(admin)
+            if (IsolatedSpaceHiding.isEnabled(context)) IsolatedSpaceHiding.hideAll(context)
         } catch (e: Exception) {
             Log.e(TAG, "finishProfileSetup failed", e)
         }

@@ -61,7 +61,7 @@ void main() {
     expect(channel.calls, ['importApk']);
   });
 
-  testWidgets('opening a frozen clone unfreezes it first', (tester) async {
+  testWidgets('opens a hidden clone when tapped', (tester) async {
     final channel = _FakeChannel(
       clones: const [
         IsolatedApp(packageName: 'com.whatsapp', label: 'WhatsApp', frozen: true),
@@ -72,7 +72,20 @@ void main() {
     await tester.tap(find.text('WhatsApp'));
     await tester.pumpAndSettle();
 
-    expect(channel.calls, ['unfreeze:com.whatsapp', 'launch:com.whatsapp']);
+    expect(channel.calls, ['launch:com.whatsapp']);
+  });
+
+  testWidgets('hidden mode is on by default and can be turned off', (
+    tester,
+  ) async {
+    final channel = _FakeChannel();
+    await pump(tester, channel);
+    expect(find.byTooltip('Congelar todas'), findsNothing);
+
+    await tester.tap(find.text('Modo oculto'));
+    await tester.pumpAndSettle();
+
+    expect(channel.calls, ['hidden:false']);
   });
 }
 
@@ -120,6 +133,12 @@ class _FakeChannel extends IsolatedSpaceChannel {
   @override
   Future<bool> setFrozen(List<String> packageNames, bool frozen) async {
     calls.add('${frozen ? 'freeze' : 'unfreeze'}:${packageNames.join(',')}');
+    return true;
+  }
+
+  @override
+  Future<bool> setHiddenMode(bool hidden) async {
+    calls.add('hidden:$hidden');
     return true;
   }
 

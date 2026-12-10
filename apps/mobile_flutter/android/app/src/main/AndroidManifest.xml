@@ -19,6 +19,10 @@
     <!-- "Apps aisladas": removing a clone opens the system uninstall
          confirmation inside the work profile. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- "Apps aisladas" hidden mode: hides the clones again when the screen
+         turns off, which needs a service to stay alive meanwhile. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:label="PrivateSandbox"
@@ -77,6 +81,14 @@
                 <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
             </intent-filter>
         </receiver>
+        <service
+            android:name=".isolated.IsolatedSpaceAutoHideService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Hides isolated-space apps when the screen turns off" />
+        </service>
         <receiver
             android:name=".isolated.IsolatedSpaceUpdateReceiver"
             android:exported="false">
@@ -123,6 +135,9 @@
                 <action android:name="com.privatesandbox.isolated.REMOVE" />
                 <action android:name="com.privatesandbox.isolated.FREEZE" />
                 <action android:name="com.privatesandbox.isolated.INSTALL_APK" />
+                <action android:name="com.privatesandbox.isolated.OPEN" />
+                <action android:name="com.privatesandbox.isolated.HIDE_ALL" />
+                <action android:name="com.privatesandbox.isolated.SET_HIDDEN_MODE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>

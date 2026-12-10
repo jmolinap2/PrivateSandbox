@@ -26,11 +26,15 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 private const val CHANNEL = "privatesandbox.app/isolated_space"
 private const val TAG = "PrivateSandboxIsolated"
 private const val PREFS = "isolated_space"
-private const val PREF_FROZEN = "frozen_packages"
+private const val PREF_CLONES = "clones"
+private const val PREF_HIDDEN_MODE = "hidden_mode"
+/** A clone was opened and hasn't been hidden again yet. */
+private const val PREF_REVEALED = "revealed"
 
 /**
  * Personal-side half of "Apps aisladas" (see [IsolatedSpace]). Must be
@@ -38,18 +42,19 @@ private const val PREF_FROZEN = "frozen_packages"
  * registers activity-result launchers.
  */
 class IsolatedSpaceBridge(private val activity: FragmentActivity) {
+    /** A command or picker is on screen; only one at a time. */
+    private var inFlight = false
     private var pendingResult: MethodChannel.Result? = null
-    private var pendingOnOk: (() -> Unit)? = null
+    private var pendingOnOk: ((Intent?) -> Unit)? = null
 
     private val launcher: ActivityResultLauncher<Intent> =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r: ActivityResult ->
             val result = pendingResult
             val onOk = pendingOnOk
-            pendingResult = null
-            pendingOnOk = null
+            clearPending()
             val error = r.data?.getStringExtra(IsolatedSpace.EXTRA_ERROR)
             if (r.resultCode == Activity.RESULT_OK) {
-                onOk?.invoke()
+                onOk?.invoke(r.data)
                 result?.success(true)
             } else if (error != null) {
                 result?.error("isolated_space_error", error, null)
@@ -62,7 +67,7 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
     private val apkPicker: ActivityResultLauncher<Array<String>> =
         activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
             val result = pendingResult
-            pendingResult = null
+            clearPending()
             if (result != null) {
                 if (uris.isEmpty()) result.success(false) else installApks(uris, result)
             }
@@ -86,23 +91,51 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
         when (call.method) {
             "status" -> result.success(status())
             "createSpace" -> createSpace(result)
-            "listPersonalApps" -> background(result) { listApps(Process.myUserHandle(), personal = true) }
+            "listPersonalApps" -> background(result) { listPersonalApps() }
             "listClones" -> background(result) { listClones() }
             "cloneApp" -> cloneApp(call.requirePackage(), result)
             "importApk" -> pickApk(result)
             "removeClone" -> {
                 val pkg = call.requirePackage()
-                sendCommand(IsolatedSpace.ACTION_REMOVE, listOf(pkg), result) { setFrozenLocally(listOf(pkg), false) }
+                sendCommand(IsolatedSpace.ACTION_REMOVE, listOf(pkg), result) { forget(pkg) }
             }
             "setFrozen" -> {
                 val packages = call.argument<List<String>>("packages").orEmpty()
                 val frozen = call.argument<Boolean>("frozen") ?: true
-                sendCommand(IsolatedSpace.ACTION_FREEZE, packages, result, frozen) {
-                    setFrozenLocally(packages, frozen)
-                }
+                if (!readyForCommand(result)) return
+                launch(
+                    command(IsolatedSpace.ACTION_FREEZE, packages).putExtra(IsolatedSpace.EXTRA_FROZEN, frozen),
+                    result,
+                )
             }
-            "launchClone" -> result.success(launchClone(call.requirePackage()))
+            "launchClone" -> sendCommand(IsolatedSpace.ACTION_OPEN, listOf(call.requirePackage()), result) {
+                if (hiddenMode()) prefs.edit().putBoolean(PREF_REVEALED, true).apply()
+            }
+            "setHiddenMode" -> setHiddenMode(call.argument<Boolean>("hidden") ?: true, result)
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Hides a clone opened earlier. Called when the user comes back to
+     * PrivateSandbox from somewhere else.
+     */
+    fun hideAfterReturning() {
+        if (inFlight || !prefs.getBoolean(PREF_REVEALED, false) || spaceUser() == null) return
+        launch(command(IsolatedSpace.ACTION_HIDE_ALL, emptyList()), null) {
+            prefs.edit().putBoolean(PREF_REVEALED, false).apply()
+        }
+    }
+
+    private fun hiddenMode() = prefs.getBoolean(PREF_HIDDEN_MODE, true)
+
+    private fun setHiddenMode(hidden: Boolean, result: MethodChannel.Result) {
+        if (!readyForCommand(result)) return
+        launch(
+            command(IsolatedSpace.ACTION_SET_HIDDEN_MODE, emptyList()).putExtra(IsolatedSpace.EXTRA_HIDDEN, hidden),
+            result,
+        ) {
+            prefs.edit().putBoolean(PREF_HIDDEN_MODE, hidden).putBoolean(PREF_REVEALED, false).apply()
         }
     }
 
@@ -126,13 +159,14 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
         return mapOf(
             "supported" to supported,
             "hasSpace" to hasSpace,
+            "hiddenMode" to hiddenMode(),
             "canCreate" to (supported && !hasSpace &&
                 dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)),
         )
     }
 
     private fun createSpace(result: MethodChannel.Result) {
-        if (pendingResult != null) {
+        if (inFlight) {
             result.error("busy", "Hay otra operación en curso", null)
             return
         }
@@ -140,7 +174,8 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
             DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
             IsolatedSpace.admin(activity),
         )
-        launch(intent, result)
+        // A new space starts empty.
+        launch(intent, result) { prefs.edit().clear().apply() }
     }
 
     private fun cloneApp(pkg: String, result: MethodChannel.Result) {
@@ -151,17 +186,18 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
         val intent = command(IsolatedSpace.ACTION_CLONE, listOf(pkg))
             .putExtra(IsolatedSpace.EXTRA_IS_SYSTEM, (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0)
             .putStringArrayListExtra(IsolatedSpace.EXTRA_APK_PATHS, ArrayList(apks))
-        launch(intent, result)
+        launch(intent, result) { remember(it) }
     }
 
     private fun pickApk(result: MethodChannel.Result) {
         if (!readyForCommand(result)) return
+        inFlight = true
         pendingResult = result
         try {
             // Some file managers label APKs as a generic binary.
             apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
         } catch (e: ActivityNotFoundException) {
-            pendingResult = null
+            clearPending()
             result.error("unavailable", "No hay un explorador de archivos disponible", null)
         }
     }
@@ -172,7 +208,7 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
         val intent = command(IsolatedSpace.ACTION_INSTALL_APK, emptyList())
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = clip
-        launch(intent, result)
+        launch(intent, result) { remember(it) }
     }
 
     /** Reports why a command can't be sent right now, if it can't. */
@@ -181,7 +217,7 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
             result.error("no_space", "El espacio aislado no existe", null)
             return false
         }
-        if (pendingResult != null) {
+        if (inFlight) {
             result.error("busy", "Hay otra operación en curso", null)
             return false
         }
@@ -197,58 +233,75 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
         action: String,
         packages: List<String>,
         result: MethodChannel.Result,
-        frozen: Boolean? = null,
-        onOk: (() -> Unit)? = null,
+        onOk: ((Intent?) -> Unit)? = null,
     ) {
-        if (packages.isEmpty()) {
-            result.success(true)
-            return
-        }
         if (!readyForCommand(result)) return
-        val intent = command(action, packages)
-        if (frozen != null) intent.putExtra(IsolatedSpace.EXTRA_FROZEN, frozen)
-        launch(intent, result, onOk)
+        launch(command(action, packages), result, onOk)
     }
 
-    private fun launch(intent: Intent, result: MethodChannel.Result, onOk: (() -> Unit)? = null) {
+    private fun launch(intent: Intent, result: MethodChannel.Result?, onOk: ((Intent?) -> Unit)? = null) {
+        inFlight = true
         pendingResult = result
         pendingOnOk = onOk
         try {
             launcher.launch(intent)
         } catch (e: ActivityNotFoundException) {
-            pendingResult = null
-            pendingOnOk = null
-            result.error("unavailable", "El espacio aislado no responde a esta operación", null)
+            clearPending()
+            result?.error("unavailable", "El espacio aislado no responde a esta operación", null)
         }
+    }
+
+    private fun clearPending() {
+        inFlight = false
+        pendingResult = null
+        pendingOnOk = null
+    }
+
+    // The clones are tracked here because hidden apps can't be queried from
+    // the personal profile: name and icon arrive when each one is installed.
+
+    private fun clonePackages(): Set<String> = prefs.getStringSet(PREF_CLONES, emptySet()).orEmpty()
+
+    private fun iconFile(pkg: String) = File(File(activity.filesDir, "isolated_icons"), "$pkg.png")
+
+    private fun remember(details: Intent?) {
+        val pkg = details?.getStringExtra(IsolatedSpace.EXTRA_PACKAGE) ?: return
+        details.getByteArrayExtra(IsolatedSpace.EXTRA_ICON)?.let { bytes ->
+            iconFile(pkg).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+        }
+        prefs.edit()
+            .putStringSet(PREF_CLONES, clonePackages() + pkg)
+            .putString("label:$pkg", details.getStringExtra(IsolatedSpace.EXTRA_LABEL) ?: pkg)
+            .apply()
+    }
+
+    private fun forget(pkg: String) {
+        iconFile(pkg).delete()
+        prefs.edit()
+            .putStringSet(PREF_CLONES, clonePackages() - pkg)
+            .remove("label:$pkg")
+            .apply()
     }
 
     private fun listClones(): List<Map<String, Any?>> {
         val user = spaceUser() ?: return emptyList()
-        val visible = listApps(user, personal = false)
-        val visiblePackages = visible.map { it["package"] as String }.toSet()
-        // Frozen (hidden) apps vanish from LauncherApps, so they're tracked
-        // here when frozen; label/icon come from the personal copy.
-        val frozen = frozenLocally().filter { it !in visiblePackages }.map { pkg ->
-            val pm = activity.packageManager
-            val info = try {
-                pm.getApplicationInfo(pkg, 0)
-            } catch (_: PackageManager.NameNotFoundException) {
-                null
+        return clonePackages()
+            .map { pkg ->
+                mapOf(
+                    "package" to pkg,
+                    "label" to (prefs.getString("label:$pkg", null) ?: pkg),
+                    "icon" to iconFile(pkg).takeIf { it.exists() }?.readBytes(),
+                    // Hidden apps disappear from LauncherApps.
+                    "frozen" to launcherApps.getActivityList(pkg, user).isEmpty(),
+                )
             }
-            mapOf(
-                "package" to pkg,
-                "label" to (info?.let { pm.getApplicationLabel(it).toString() } ?: pkg),
-                "icon" to info?.let { pngOf(pm.getApplicationIcon(it)) },
-                "frozen" to true,
-            )
-        }
-        return (visible + frozen).sortedBy { (it["label"] as String).lowercase() }
+            .sortedBy { (it["label"] as String).lowercase() }
     }
 
-    private fun listApps(user: UserHandle, personal: Boolean): List<Map<String, Any?>> {
+    private fun listPersonalApps(): List<Map<String, Any?>> {
         val seen = mutableSetOf<String>()
         val out = mutableListOf<Map<String, Any?>>()
-        for (info: LauncherActivityInfo in launcherApps.getActivityList(null, user)) {
+        for (info: LauncherActivityInfo in launcherApps.getActivityList(null, Process.myUserHandle())) {
             val pkg = info.componentName.packageName
             if (pkg == activity.packageName || !seen.add(pkg)) continue
             out += mapOf(
@@ -258,22 +311,7 @@ class IsolatedSpaceBridge(private val activity: FragmentActivity) {
                 "frozen" to false,
             )
         }
-        return if (personal) out.sortedBy { (it["label"] as String).lowercase() } else out
-    }
-
-    private fun launchClone(pkg: String): Boolean {
-        val user = spaceUser() ?: return false
-        val target = launcherApps.getActivityList(pkg, user).firstOrNull() ?: return false
-        launcherApps.startMainActivity(target.componentName, user, null, null)
-        return true
-    }
-
-    private fun frozenLocally(): Set<String> = prefs.getStringSet(PREF_FROZEN, emptySet()).orEmpty()
-
-    private fun setFrozenLocally(packages: List<String>, frozen: Boolean) {
-        val updated = frozenLocally().toMutableSet()
-        if (frozen) updated.addAll(packages) else updated.removeAll(packages.toSet())
-        prefs.edit().putStringSet(PREF_FROZEN, updated).apply()
+        return out.sortedBy { (it["label"] as String).lowercase() }
     }
 
     private fun pngOf(drawable: Drawable, size: Int = 96): ByteArray {

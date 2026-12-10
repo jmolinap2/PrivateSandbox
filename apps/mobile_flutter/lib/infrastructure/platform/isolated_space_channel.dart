@@ -13,10 +13,14 @@ class IsolatedSpaceStatus {
   /// already has another work profile.
   final bool canCreate;
 
+  /// Clones stay hidden from the phone until opened from PrivateSandbox.
+  final bool hiddenMode;
+
   const IsolatedSpaceStatus({
     required this.supported,
     required this.hasSpace,
     required this.canCreate,
+    this.hiddenMode = true,
   });
 }
 
@@ -62,6 +66,7 @@ class IsolatedSpaceChannel {
         supported: map?['supported'] == true,
         hasSpace: map?['hasSpace'] == true,
         canCreate: map?['canCreate'] == true,
+        hiddenMode: map?['hiddenMode'] != false,
       );
     } on MissingPluginException {
       return const IsolatedSpaceStatus(
@@ -95,8 +100,14 @@ class IsolatedSpaceChannel {
   Future<bool> setFrozen(List<String> packageNames, bool frozen) =>
       _action('setFrozen', {'packages': packageNames, 'frozen': frozen});
 
+  /// Opens a clone, making it visible first if it was hidden.
   Future<bool> launchClone(String packageName) =>
       _action('launchClone', {'package': packageName});
+
+  /// While on, clones have no launcher icon and send no notifications; they
+  /// are hidden again when the screen turns off or the user comes back.
+  Future<bool> setHiddenMode(bool hidden) =>
+      _action('setHiddenMode', {'hidden': hidden});
 
   Future<bool> _action(String method, [Map<String, Object?>? arguments]) async {
     try {

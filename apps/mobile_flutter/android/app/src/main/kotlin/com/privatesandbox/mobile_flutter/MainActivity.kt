@@ -46,6 +46,9 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingDeleteResult: MethodChannel.Result? = null
     private lateinit var deleteRequestLauncher: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var isolatedSpace: IsolatedSpaceBridge
+    // True at launch too: the process may have been killed while a clone was
+    // still visible.
+    private var returnedFromBackground = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots/screen recording of this app, and — as the same
@@ -64,6 +67,20 @@ class MainActivity : FlutterFragmentActivity() {
             }
         isolatedSpace = IsolatedSpaceBridge(this)
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        returnedFromBackground = true
+    }
+
+    // After onResume, so any pending activity result has been delivered.
+    override fun onPostResume() {
+        super.onPostResume()
+        if (returnedFromBackground) {
+            returnedFromBackground = false
+            isolatedSpace.hideAfterReturning()
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
