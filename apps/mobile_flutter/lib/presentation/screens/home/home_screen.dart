@@ -13,6 +13,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/vault_thumbnail.dart';
 import '../../widgets/app_update_flow.dart';
 import '../import/import_flow.dart';
+import '../isolated/isolated_apps_screen.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -148,6 +149,20 @@ class HomeScreen extends ConsumerWidget {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              Card(
+                color: theme.colorScheme.surfaceContainerHighest,
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: Icon(Icons.workspaces_outline, color: theme.colorScheme.primary),
+                  title: const Text('Apps aisladas'),
+                  subtitle: const Text('Un segundo WhatsApp, Facebook y más'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const IsolatedAppsScreen()),
+                  ),
+                ),
               ),
               const SizedBox(height: 24),
               Row(

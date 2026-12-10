@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Profile-owner admin for the "Apps aisladas" work profile. No legacy
+     device-admin policies are requested: everything used (installing
+     existing apps into the profile, hiding them) is a profile-owner API. -->
+<device-admin>
+    <uses-policies />
+</device-admin>

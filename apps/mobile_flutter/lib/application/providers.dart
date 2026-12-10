@@ -28,6 +28,7 @@ import '../infrastructure/database/vault_note_repository_impl.dart';
 import '../infrastructure/database/vault_smart_album_repository_impl.dart';
 import '../infrastructure/database/vault_tag_repository_impl.dart';
 import '../infrastructure/encryption/key_manager.dart';
+import '../infrastructure/platform/isolated_space_channel.dart';
 import '../infrastructure/platform/original_location_channel.dart';
 import '../infrastructure/platform/system_channel.dart';
 import '../infrastructure/settings/import_preferences.dart';
@@ -69,6 +70,11 @@ final keyManagerProvider = Provider<KeyManager>((ref) {
 final vaultRepositoryProvider = Provider<VaultRepository>((ref) {
   return VaultRepositoryImpl(ref.watch(appDatabaseProvider));
 });
+
+/// Cloned apps in the Android work profile owned by this app.
+final isolatedSpaceChannelProvider = Provider<IsolatedSpaceChannel>(
+  (ref) => IsolatedSpaceChannel(),
+);
 
 final vaultNoteRepositoryProvider = Provider<VaultNoteRepository>((ref) {
   return VaultNoteRepositoryImpl(

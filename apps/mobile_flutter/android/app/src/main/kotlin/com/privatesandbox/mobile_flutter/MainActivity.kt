@@ -20,6 +20,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import com.privatesandbox.mobile_flutter.isolated.IsolatedSpaceBridge
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -44,6 +45,7 @@ private const val SYSTEM_CHANNEL = "privatesandbox.app/system"
 class MainActivity : FlutterFragmentActivity() {
     private var pendingDeleteResult: MethodChannel.Result? = null
     private lateinit var deleteRequestLauncher: ActivityResultLauncher<IntentSenderRequest>
+    private lateinit var isolatedSpace: IsolatedSpaceBridge
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots/screen recording of this app, and — as the same
@@ -60,11 +62,13 @@ class MainActivity : FlutterFragmentActivity() {
                 pendingDeleteResult?.success(activityResult.resultCode == RESULT_OK)
                 pendingDeleteResult = null
             }
+        isolatedSpace = IsolatedSpaceBridge(this)
         super.onCreate(savedInstanceState)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        isolatedSpace.attach(flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_STORE_CHANNEL)
             .setMethodCallHandler { call, result ->

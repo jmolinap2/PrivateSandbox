@@ -7,6 +7,7 @@ import '../../../domain/entities/auto_lock_timeout.dart';
 import '../../../infrastructure/update/app_update_service.dart';
 import '../../widgets/app_update_flow.dart';
 import '../backup/backup_screen.dart';
+import '../isolated/isolated_apps_screen.dart';
 import '../organization/organization_screen.dart';
 import '../sharing/encrypted_share_import_screen.dart';
 import '../storage/storage_screen.dart';
@@ -162,6 +163,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onTap: () => ref.read(authControllerProvider.notifier).lock(),
                 ),
                 const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.workspaces_outline),
+                  title: const Text('Apps aisladas'),
+                  subtitle: const Text('Clones con su propia cuenta y datos'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const IsolatedAppsScreen(),
+                    ),
+                  ),
+                ),
                 ListTile(
                   leading: const Icon(Icons.label_outline),
                   title: const Text('Organización'),
